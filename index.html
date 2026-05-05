@@ -100,9 +100,10 @@
         <div class="section">
             <h2>使用攝像頭辨識</h2>
             <video id="video" width="640" height="480" autoplay playsinline webkit-playsinline muted></video>
+            <img id="capturedImage" alt="拍攝畫面" style="display:none; max-width:100%; border:2px solid #ddd; border-radius:4px;" />
             <br>
             <button id="startCamera">啟動攝像頭</button>
-            <button id="capture" disabled>拍攝並辨識</button>
+            <button id="capture">拍攝並辨識</button>
             <canvas id="canvas" width="224" height="224" style="display:none;"></canvas>
         </div>
 
@@ -122,11 +123,13 @@
     <script>
         let model;
         let video = document.getElementById('video');
+        let capturedImage = document.getElementById('capturedImage');
         let canvas = document.getElementById('canvas');
         let ctx = canvas.getContext('2d');
         let resultDiv = document.getElementById('result');
         let loadingDiv = document.getElementById('loading');
         let captureButton = document.getElementById('capture');
+        let startButton = document.getElementById('startCamera');
 
         // 物品描述
         const itemDescriptions = {
@@ -156,8 +159,7 @@
             }
         }
 
-        // 啟動攝像頭
-        document.getElementById('startCamera').addEventListener('click', async () => {
+        async function startCamera() {
             try {
                 const stream = await navigator.mediaDevices.getUserMedia({
                     video: {
@@ -170,31 +172,65 @@
                 video.setAttribute('webkit-playsinline', '');
                 video.playsInline = true;
                 video.muted = true;
+                capturedImage.style.display = 'none';
+                video.style.display = '';
+                startButton.textContent = '重新啟動攝像頭';
+                await new Promise((resolve) => {
+                    if (video.readyState >= 3) {
+                        resolve();
+                    } else {
+                        video.addEventListener('loadeddata', resolve, { once: true });
+                    }
+                });
                 await video.play();
-                captureButton.disabled = false;
+                return true;
             } catch (error) {
                 console.error('無法訪問攝像頭:', error);
                 alert('無法訪問攝像頭，請確保已授權。');
+                return false;
             }
-        });
+        }
 
-        // 拍攝並辨識
-        captureButton.addEventListener('click', async () => {
+        function stopCamera() {
+            if (video.srcObject) {
+                const tracks = video.srcObject.getTracks();
+                tracks.forEach(track => track.stop());
+                video.srcObject = null;
+            }
+        }
+
+        async function capturePhoto() {
             if (!model) {
                 alert('模型尚未載入');
                 return;
             }
+
             if (!video.srcObject) {
-                alert('請先啟動攝像頭');
-                return;
+                const started = await startCamera();
+                if (!started) {
+                    return;
+                }
             }
 
-            // 繪製當前視頻幀到 canvas
             ctx.drawImage(video, 0, 0, 224, 224);
+            const imageDataUrl = canvas.toDataURL('image/png');
+            capturedImage.src = imageDataUrl;
+            capturedImage.style.display = '';
+            video.style.display = 'none';
+            stopCamera();
 
-            // 預測
             const prediction = await model.predict(canvas);
             displayResult(prediction);
+        }
+
+        // 啟動攝像頭
+        startButton.addEventListener('click', async () => {
+            await startCamera();
+        });
+
+        // 拍攝並辨識
+        captureButton.addEventListener('click', async () => {
+            await capturePhoto();
         });
 
         // 上傳圖片辨識

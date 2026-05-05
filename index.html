@@ -99,10 +99,10 @@
     <div class="container">
         <div class="section">
             <h2>使用攝像頭辨識</h2>
-            <video id="video" width="640" height="480" autoplay></video>
+            <video id="video" width="640" height="480" autoplay playsinline webkit-playsinline muted></video>
             <br>
             <button id="startCamera">啟動攝像頭</button>
-            <button id="capture">拍攝並辨識</button>
+            <button id="capture" disabled>拍攝並辨識</button>
             <canvas id="canvas" width="224" height="224" style="display:none;"></canvas>
         </div>
 
@@ -126,6 +126,7 @@
         let ctx = canvas.getContext('2d');
         let resultDiv = document.getElementById('result');
         let loadingDiv = document.getElementById('loading');
+        let captureButton = document.getElementById('capture');
 
         // 物品描述
         const itemDescriptions = {
@@ -158,8 +159,19 @@
         // 啟動攝像頭
         document.getElementById('startCamera').addEventListener('click', async () => {
             try {
-                const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: 'environment'
+                    },
+                    audio: false
+                });
                 video.srcObject = stream;
+                video.setAttribute('playsinline', '');
+                video.setAttribute('webkit-playsinline', '');
+                video.playsInline = true;
+                video.muted = true;
+                await video.play();
+                captureButton.disabled = false;
             } catch (error) {
                 console.error('無法訪問攝像頭:', error);
                 alert('無法訪問攝像頭，請確保已授權。');
@@ -167,7 +179,7 @@
         });
 
         // 拍攝並辨識
-        document.getElementById('capture').addEventListener('click', async () => {
+        captureButton.addEventListener('click', async () => {
             if (!model) {
                 alert('模型尚未載入');
                 return;

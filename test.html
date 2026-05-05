@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-tw">
+<head>
+    <meta charset="UTF-8">
+    <title>模型測試</title>
+</head>
+<body>
+    <h1>模型載入測試</h1>
+    <div id="status">載入中...</div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8.4/dist/teachablemachine-image.min.js"></script>
+    <script>
+        async function testModel() {
+            try {
+                const model = await tmImage.load('./tm-my-image-model/model.json', './tm-my-image-model/metadata.json');
+                document.getElementById('status').innerHTML = '模型載入成功！類別: ' + model.getClassLabels().join(', ');
+            } catch (error) {
+                document.getElementById('status').innerHTML = '載入失敗: ' + error.message;
+                console.error(error);
+            }
+        }
+        testModel();
+    </script>
+</body>
+</html></content>
+<parameter name="filePath">/workspaces/garbagemodel/test.html

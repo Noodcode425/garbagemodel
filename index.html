@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="zh-tw">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>物品辨識網頁</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+        }
+        .container {
+            background-color: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .section {
+            margin-bottom: 30px;
+        }
+        .section h2 {
+            color: #555;
+            border-bottom: 2px solid #007acc;
+            padding-bottom: 5px;
+        }
+        video, canvas {
+            max-width: 100%;
+            border: 2px solid #ddd;
+            border-radius: 4px;
+        }
+        button {
+            background-color: #007acc;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        button:hover {
+            background-color: #005999;
+        }
+        button:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+        #result {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #e8f4fd;
+            border-radius: 4px;
+            font-size: 18px;
+            font-weight: bold;
+            border-left: 5px solid #007acc;
+        }
+        .confidence {
+            font-size: 14px;
+            color: #666;
+            margin-top: 5px;
+        }
+        .description {
+            font-size: 16px;
+            color: #444;
+            margin-top: 10px;
+            font-weight: normal;
+        }
+        input[type="file"] {
+            margin: 10px 0;
+        }
+        .loading {
+            display: none;
+            text-align: center;
+            margin: 20px 0;
+        }
+        .predictions {
+            margin-top: 15px;
+        }
+        .prediction-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 5px 0;
+            border-bottom: 1px solid #eee;
+        }
+        .prediction-item:last-child {
+            border-bottom: none;
+        }
+    </style>
+</head>
+<body>
+    <h1>物品辨識網頁</h1>
+    <div class="container">
+        <div class="section">
+            <h2>使用攝像頭辨識</h2>
+            <video id="video" width="640" height="480" autoplay></video>
+            <br>
+            <button id="startCamera">啟動攝像頭</button>
+            <button id="capture">拍攝並辨識</button>
+            <canvas id="canvas" width="224" height="224" style="display:none;"></canvas>
+        </div>
+
+        <div class="section">
+            <h2>上傳圖片辨識</h2>
+            <input type="file" id="imageUpload" accept="image/*">
+            <br>
+            <button id="predictUpload">辨識上傳圖片</button>
+        </div>
+
+        <div id="result"></div>
+        <div class="loading" id="loading">載入中...</div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8.4/dist/teachablemachine-image.min.js"></script>
+    <script>
+        let model;
+        let video = document.getElementById('video');
+        let canvas = document.getElementById('canvas');
+        let ctx = canvas.getContext('2d');
+        let resultDiv = document.getElementById('result');
+        let loadingDiv = document.getElementById('loading');
+
+        // 物品描述
+        const itemDescriptions = {
+            'trash': '垃圾通常包含混合材料，如塑膠、紙張、金屬、玻璃等廢棄物。請分類回收可回收部分。',
+            'shoes': '鞋子通常由皮革、布料、塑膠和橡膠等材料組成。請檢查是否可以回收或捐贈。',
+            'plastic': '塑膠製品包括各種塑膠容器、包裝等。請查看回收標誌，分類投放。',
+            'paper': '紙張製品包括報紙、紙箱、書籍等。請保持乾燥，投放紙類回收。',
+            'metal': '金屬製品包括鋁罐、鐵罐等。請清空內容物後回收。',
+            'glass': '玻璃製品包括玻璃瓶、玻璃杯等。請分類顏色投放玻璃回收。',
+            'clothes': '衣物通常由棉、化纖等材料組成。可以捐贈、回收或作為舊衣物處理。',
+            'cardboard': '紙板包括紙箱、紙板等。請壓扁後投放紙類回收。',
+            'biological': '生物廢棄物包括食物殘渣、有機物等。請投放廚餘回收或堆肥。',
+            'battery': '電池含有重金屬，請勿丟入一般垃圾，投放電池回收點。'
+        };
+
+        // 載入模型
+        async function loadModel() {
+            loadingDiv.style.display = 'block';
+            try {
+                model = await tmImage.load('./tm-my-image-model/model.json', './tm-my-image-model/metadata.json');
+                loadingDiv.style.display = 'none';
+                console.log('模型載入成功');
+            } catch (error) {
+                console.error('載入模型失敗:', error);
+                loadingDiv.style.display = 'none';
+                resultDiv.innerHTML = '載入模型失敗，請檢查模型文件。';
+            }
+        }
+
+        // 啟動攝像頭
+        document.getElementById('startCamera').addEventListener('click', async () => {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                video.srcObject = stream;
+            } catch (error) {
+                console.error('無法訪問攝像頭:', error);
+                alert('無法訪問攝像頭，請確保已授權。');
+            }
+        });
+
+        // 拍攝並辨識
+        document.getElementById('capture').addEventListener('click', async () => {
+            if (!model) {
+                alert('模型尚未載入');
+                return;
+            }
+            if (!video.srcObject) {
+                alert('請先啟動攝像頭');
+                return;
+            }
+
+            // 繪製當前視頻幀到 canvas
+            ctx.drawImage(video, 0, 0, 224, 224);
+
+            // 預測
+            const prediction = await model.predict(canvas);
+            displayResult(prediction);
+        });
+
+        // 上傳圖片辨識
+        document.getElementById('predictUpload').addEventListener('click', async () => {
+            if (!model) {
+                alert('模型尚未載入');
+                return;
+            }
+
+            const fileInput = document.getElementById('imageUpload');
+            if (!fileInput.files[0]) {
+                alert('請選擇圖片文件');
+                return;
+            }
+
+            const img = new Image();
+            img.onload = async () => {
+                ctx.drawImage(img, 0, 0, 224, 224);
+                const prediction = await model.predict(canvas);
+                displayResult(prediction);
+            };
+            img.src = URL.createObjectURL(fileInput.files[0]);
+        });
+
+        // 顯示結果
+        function displayResult(predictions) {
+            // 排序預測結果
+            predictions.sort((a, b) => b.probability - a.probability);
+
+            const topPrediction = predictions[0];
+            const confidence = (topPrediction.probability * 100).toFixed(2);
+            const description = itemDescriptions[topPrediction.className] || '此物品的詳細資訊暫未提供。';
+
+            let resultHtml = `
+                <div>辨識結果: <strong>${topPrediction.className}</strong></div>
+                <div class="confidence">信心度: ${confidence}%</div>
+                <div class="description">${description}</div>
+            `;
+
+            // 如果信心度不高，顯示其他可能結果
+            if (topPrediction.probability < 0.8) {
+                resultHtml += '<div class="predictions"><h3>其他可能結果:</h3>';
+                predictions.slice(1, 4).forEach(pred => {
+                    const conf = (pred.probability * 100).toFixed(2);
+                    resultHtml += `<div class="prediction-item">${pred.className} <span>${conf}%</span></div>`;
+                });
+                resultHtml += '</div>';
+            }
+
+            resultDiv.innerHTML = resultHtml;
+        }
+
+        // 頁面載入時載入模型
+        window.addEventListener('load', loadModel);
+    </script>
+</body>
+</html></content>
+<parameter name="filePath">/workspaces/garbagemodel/index.html
